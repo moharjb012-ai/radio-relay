@@ -59,7 +59,18 @@ jobs:
           HB=0
           DEAD_SINCE=0
           while [ "$(date +%s)" -lt "$END" ]; do
-            U="https://cdn-globecast.akamaized.net/live/eds/saudi_quran/hls_roku/index.m3u8"
+            U=""
+            for c in "https://cdn-globecast.akamaized.net/live/eds/saudi_quran/hls_roku/index.m3u8" "https://win.holol.com/live/quran/playlist.m3u8" "http://m.live.net.sa:1935/live/quran/playlist.m3u8"; do
+              if timeout 15 ffprobe -v error -select_streams a -show_entries stream=codec_type -of csv=p=0 "$c" 2>/dev/null | grep -q audio; then U="$c"; break; fi
+              echo "health: source rejected (no audio): ${c%%/live*}"
+            done
+            if [ -z "$U" ]; then
+              echo "health: NO source has audio, waiting"
+              [ "$DEAD_SINCE" -eq 0 ] && DEAD_SINCE=$(date +%s)
+              if [ $(( $(date +%s) - DEAD_SINCE )) -gt 900 ]; then echo "ALERT: no source for 15 min, failing this run so GitHub notifies"; exit 1; fi
+              sleep 10; continue
+            fi
+            echo "health: source=${U%%/live*}"
             T0=$(date +%s)
             ffmpeg -nostdin -loglevel error -y -f lavfi -i color=c=0x0b3d2e:s=640x360 -frames:v 1 /tmp/still.png
             rm -f /tmp/prog.txt
