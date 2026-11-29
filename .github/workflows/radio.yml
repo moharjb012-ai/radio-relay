@@ -93,7 +93,11 @@ jobs:
               while [ "$(date +%s)" -lt "$END" ] && kill -0 $P1 2>/dev/null; do
                 TS=$(date +%s)
                 echo "health: pushing at $(date +%T)"
+                rm -f /tmp/prog.txt
+                ( sleep 8; if ! grep -q out_time_us= /tmp/prog.txt 2>/dev/null; then echo "health: connect hung 8s, retry"; pkill -f flvflags || true; fi ) &
+                W=$!
                 timeout $((END-$(date +%s))) ffmpeg -nostdin -loglevel info -stats -stats_period 30 -re -follow 1 -rw_timeout 20000000 -fflags +genpts -i /tmp/buf.ts -re -loop 1 -framerate 5 -i /tmp/still.png -map 1:v -map 0:a -c:v libx264 -preset ultrafast -tune stillimage -crf 30 -maxrate 150k -bufsize 300k -g 10 -pix_fmt yuv420p -af volume=10dB,alimiter=limit=0.9,aresample=async=1:first_pts=0 -c:a aac -b:a 128k -ar 44100 -ac 2 -flvflags no_duration_filesize -progress /tmp/prog.txt -rw_timeout $ORW -f flv "$RTMP" 2>&1 | sed -u 's#rtmps\?://[^ ]*#RTMP#g'
+                kill $W 2>/dev/null || true
                 [ $(( $(date +%s) - TS )) -ge 20 ] && { ORW=20000000; break; }
                 sleep 0.3
               done
