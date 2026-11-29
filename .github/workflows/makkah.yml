@@ -47,14 +47,17 @@ jobs:
         run: |
           now=$(date +%s)
           start=${START_AT:-$now}
-          while [ "$(date +%s)" -lt "$start" ]; do sleep 1; done
           END=$((start+14400))
+          TAKEOVER=$start
           rm -f /tmp/handoff_sent
           (
             d=$((END-600-$(date +%s)))
             [ "$d" -gt 0 ] && sleep "$d"
             if gh workflow run makkah.yml --repo "$GITHUB_REPOSITORY" -f start_at="$END"; then touch /tmp/handoff_sent; echo "handoff dispatched start_at=$END"; fi
           ) &
+          # warm start: wait until 12s before takeover, then fill the buffer so takeover only needs the RTMP connect
+          d=$((start-12-$(date +%s)))
+          [ "$d" -gt 0 ] && sleep "$d"
           FAIL=0
           HB=0
           DEAD_SINCE=0
@@ -78,11 +81,19 @@ jobs:
               rm -f /tmp/buf.ts
               timeout $((END-$(date +%s))) ffmpeg -nostdin -loglevel error -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -rw_timeout 15000000 -fflags +genpts+discardcorrupt -i "$U" -map 0:a:0 -c copy -f mpegts /tmp/buf.ts &
               P1=$!
-              sleep 15
-              timeout $((END-$(date +%s))) ffmpeg -nostdin -loglevel info -stats -stats_period 30 -re -follow 1 -rw_timeout 20000000 -fflags +genpts -i /tmp/buf.ts -re -loop 1 -framerate 5 -i /tmp/still.png -map 1:v -map 0:a -c:v libx264 -preset ultrafast -tune stillimage -crf 30 -maxrate 150k -bufsize 300k -g 10 -pix_fmt yuv420p -af aresample=async=1:first_pts=0 -c:a aac -b:a 128k -ar 44100 -ac 2 -flvflags no_duration_filesize -progress /tmp/prog.txt -f flv "$RTMP" 2>&1 | sed -u 's#rtmps\?://[^ ]*#RTMP#g'
+              for i in $(seq 1 40); do [ "$(stat -c %s /tmp/buf.ts 2>/dev/null || echo 0)" -ge 60000 ] && break; sleep 0.5; done
+              while [ "$(date +%s)" -lt "$TAKEOVER" ]; do sleep 0.2; done
+              while [ "$(date +%s)" -lt "$END" ] && kill -0 $P1 2>/dev/null; do
+                TS=$(date +%s)
+                echo "health: pushing at $(date +%T)"
+                timeout $((END-$(date +%s))) ffmpeg -nostdin -loglevel info -stats -stats_period 30 -re -follow 1 -rw_timeout 20000000 -fflags +genpts -i /tmp/buf.ts -re -loop 1 -framerate 5 -i /tmp/still.png -map 1:v -map 0:a -c:v libx264 -preset ultrafast -tune stillimage -crf 30 -maxrate 150k -bufsize 300k -g 10 -pix_fmt yuv420p -af aresample=async=1:first_pts=0 -c:a aac -b:a 128k -ar 44100 -ac 2 -flvflags no_duration_filesize -progress /tmp/prog.txt -f flv "$RTMP" 2>&1 | sed -u 's#rtmps\?://[^ ]*#RTMP#g'
+                [ $(( $(date +%s) - TS )) -ge 20 ] && break
+                sleep 1
+              done
               kill $P1 2>/dev/null || true
             ) &
             FP=$!
+            TAKEOVER=0
             prev=""
             stall=0
             while kill -0 $FP 2>/dev/null; do
@@ -90,7 +101,7 @@ jobs:
               HB=$((HB+1))
               if [ $((HB % 12)) -eq 0 ]; then echo "health: $(grep -E '^(speed|drop_frames|out_time)=' /tmp/prog.txt 2>/dev/null | tail -3 | tr '\n' ' ')"; fi
               cur=$(grep -E '^out_time_us=' /tmp/prog.txt 2>/dev/null | tail -1) || true
-              if [ "$cur" = "$prev" ] && [ $(( $(date +%s) - T0 )) -gt 45 ]; then stall=$((stall+5)); else stall=0; fi
+              if [ "$cur" = "$prev" ] && [ $(( $(date +%s) - T0 )) -gt 60 ]; then stall=$((stall+5)); else stall=0; fi
               prev="$cur"
               if [ "$stall" -ge 30 ]; then echo "health: ffmpeg stalled 30s, restarting it"; pkill -x ffmpeg || true; stall=0; fi
             done
