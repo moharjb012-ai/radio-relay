@@ -65,6 +65,7 @@ jobs:
           d=$((start-12-$(date +%s)))
           [ "$d" -gt 0 ] && sleep "$d"
           FAIL=0
+          ORW=4000000
           HB=0
           DEAD_SINCE=0
           while [ "$(date +%s)" -lt "$END" ]; do
@@ -88,13 +89,13 @@ jobs:
               timeout $((END-$(date +%s))) ffmpeg -nostdin -loglevel error -reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -rw_timeout 15000000 -fflags +genpts+discardcorrupt -i "$U" -map 0:a:0 -c copy -f mpegts /tmp/buf.ts &
               P1=$!
               for i in $(seq 1 40); do [ "$(stat -c %s /tmp/buf.ts 2>/dev/null || echo 0)" -ge 60000 ] && break; sleep 0.5; done
-              while [ "$(date +%s)" -lt "$TAKEOVER" ]; do sleep 0.2; done
+              while [ "$(date +%s)" -lt "$((TAKEOVER-1))" ]; do sleep 0.2; done
               while [ "$(date +%s)" -lt "$END" ] && kill -0 $P1 2>/dev/null; do
                 TS=$(date +%s)
                 echo "health: pushing at $(date +%T)"
-                timeout $((END-$(date +%s))) ffmpeg -nostdin -loglevel info -stats -stats_period 30 -re -follow 1 -rw_timeout 20000000 -fflags +genpts -i /tmp/buf.ts -re -loop 1 -framerate 5 -i /tmp/still.png -map 1:v -map 0:a -c:v libx264 -preset ultrafast -tune stillimage -crf 30 -maxrate 150k -bufsize 300k -g 10 -pix_fmt yuv420p -af volume=10dB,alimiter=limit=0.9,aresample=async=1:first_pts=0 -c:a aac -b:a 128k -ar 44100 -ac 2 -flvflags no_duration_filesize -progress /tmp/prog.txt -f flv "$RTMP" 2>&1 | sed -u 's#rtmps\?://[^ ]*#RTMP#g'
-                [ $(( $(date +%s) - TS )) -ge 20 ] && break
-                sleep 1
+                timeout $((END-$(date +%s))) ffmpeg -nostdin -loglevel info -stats -stats_period 30 -re -follow 1 -rw_timeout 20000000 -fflags +genpts -i /tmp/buf.ts -re -loop 1 -framerate 5 -i /tmp/still.png -map 1:v -map 0:a -c:v libx264 -preset ultrafast -tune stillimage -crf 30 -maxrate 150k -bufsize 300k -g 10 -pix_fmt yuv420p -af volume=10dB,alimiter=limit=0.9,aresample=async=1:first_pts=0 -c:a aac -b:a 128k -ar 44100 -ac 2 -flvflags no_duration_filesize -progress /tmp/prog.txt -rw_timeout $ORW -f flv "$RTMP" 2>&1 | sed -u 's#rtmps\?://[^ ]*#RTMP#g'
+                [ $(( $(date +%s) - TS )) -ge 20 ] && { ORW=20000000; break; }
+                sleep 0.3
               done
               kill $P1 2>/dev/null || true
             ) &
@@ -113,6 +114,7 @@ jobs:
             done
             wait $FP || true
             RUN=$(( $(date +%s) - T0 ))
+            [ "$RUN" -ge 20 ] && ORW=20000000
             if [ "$RUN" -lt 20 ]; then
               FAIL=$((FAIL+1))
               [ "$DEAD_SINCE" -eq 0 ] && DEAD_SINCE=$(date +%s)
