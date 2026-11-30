@@ -62,7 +62,7 @@ jobs:
             if gh workflow run radio.yml --repo "$GITHUB_REPOSITORY" -f start_at="$END"; then touch /tmp/handoff_sent; echo "handoff dispatched start_at=$END"; fi
           ) &
           # warm start: wait until 12s before takeover, then fill the buffer so takeover only needs the RTMP connect
-          d=$((start-12-$(date +%s)))
+          d=$((start-30-$(date +%s)))
           [ "$d" -gt 0 ] && sleep "$d"
           FAIL=0
           ORW=4000000
