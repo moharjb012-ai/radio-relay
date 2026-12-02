@@ -59,7 +59,7 @@ jobs:
           d=$((start-12-$(date +%s)))
           [ "$d" -gt 0 ] && sleep "$d"
           FAIL=0
-          ORW=4000000
+          ORW=2000000
           HB=0
           DEAD_SINCE=0
           while [ "$(date +%s)" -lt "$END" ]; do
@@ -71,7 +71,7 @@ jobs:
             if [ -z "$U" ]; then
               echo "health: NO source has audio, waiting"
               [ "$DEAD_SINCE" -eq 0 ] && DEAD_SINCE=$(date +%s)
-              if [ $(( $(date +%s) - DEAD_SINCE )) -gt 900 ]; then echo "ALERT: no source for 15 min, failing this run so GitHub notifies"; exit 1; fi
+              if [ $(( $(date +%s) - DEAD_SINCE )) -gt 300 ]; then echo "ALERT: no source for 5 min, failing this run so GitHub notifies"; exit 1; fi
               sleep 10; continue
             fi
             echo "health: source=${U%%/live*}"
@@ -117,8 +117,8 @@ jobs:
               DEAD_SINCE=0
             fi
             echo "ffmpeg exited after ${RUN}s (fail streak $FAIL), retry"
-            if [ "$DEAD_SINCE" -ne 0 ] && [ $(( $(date +%s) - DEAD_SINCE )) -gt 900 ]; then
-              echo "ALERT: no output for 15 min, failing this run so GitHub notifies"
+            if [ "$DEAD_SINCE" -ne 0 ] && [ $(( $(date +%s) - DEAD_SINCE )) -gt 300 ]; then
+              echo "ALERT: no output for 5 min, failing this run so GitHub notifies"
               exit 1
             fi
             sleep 2
